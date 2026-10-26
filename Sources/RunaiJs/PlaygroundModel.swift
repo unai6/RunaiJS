@@ -5,9 +5,12 @@ struct Tab: Codable, Identifiable, Equatable {
     var id = UUID()
     var code: String
     var language: Language
+    /// A name the user gave the tab (double-click it). Older saved tabs don't have one.
+    var customTitle: String?
 
-    /// Like VS Code's untitled tabs: the first line of code, or "Untitled".
+    /// The custom name, or like VS Code's untitled tabs: the first line of code, or "Untitled".
     var title: String {
+        if let customTitle, !customTitle.isEmpty { return customTitle }
         let line = code.split(separator: "\n").lazy
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty } ?? ""
@@ -54,6 +57,8 @@ final class PlaygroundModel: ObservableObject {
     @Published private(set) var diagnostics: [Diagnostic] = []
     /// Whether the settings popover is open (the gear button or ⌘,).
     @Published var showsSettings = false
+    /// The tab whose name is being edited in the tab bar, if any.
+    @Published var renamingTabID: UUID?
 
     private let evaluator = Evaluator()
     let checker = TypeChecker()
@@ -160,6 +165,13 @@ final class PlaygroundModel: ObservableObject {
         let wasActive = id == activeTabID
         tabs.remove(at: index)
         if wasActive { activate(tabs[min(index, tabs.count - 1)].id) }
+    }
+
+    /// Renames a tab; an empty name goes back to the automatic title.
+    func renameTab(_ id: UUID, to name: String) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        tabs[index].customTitle = trimmed.isEmpty ? nil : trimmed
     }
 
     func selectNeighborTab(_ offset: Int) {

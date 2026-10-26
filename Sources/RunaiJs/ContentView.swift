@@ -128,38 +128,77 @@ extension PlaygroundModel {
         }
         closeTab(id)
     }
+
+    /// Closes every tab except `id`, first asking when any of them has code.
+    func requestCloseOtherTabs(_ id: UUID) {
+        let others = tabs.filter { $0.id != id }
+        let withCode = others.filter { !$0.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if !withCode.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = others.count == 1 ? "Close 1 other tab?" : "Close \(others.count) other tabs?"
+            alert.informativeText = "Their code will be deleted. This can't be undone."
+            alert.addButton(withTitle: "Close Tabs")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        selectTab(id)
+        others.forEach { closeTab($0.id) }
+    }
 }
 
-/// VS Code-style editor tabs: language badge, title from the first line, close button, and "+".
+/// VS Code-style editor tabs: language badge, title from the first line, close button,
+/// and "+" right after the last tab. Double-click or right-click the empty space for a new tab.
 private struct TabBar: View {
     @ObservedObject var model: PlaygroundModel
 
     var body: some View {
-        HStack(spacing: 0) {
+        GeometryReader { geometry in
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 0) {
                         ForEach(model.tabs) { tab in
                             TabItem(tab: tab, isActive: tab.id == model.activeTabID,
+                                    isRenaming: model.renamingTabID == tab.id,
                                     select: { model.selectTab(tab.id) },
-                                    close: { model.requestCloseTab(tab.id) })
+                                    close: { model.requestCloseTab(tab.id) },
+                                    startRenaming: { model.renamingTabID = tab.id },
+                                    finishRenaming: { name in
+                                        if let name { model.renameTab(tab.id, to: name) }
+                                        model.renamingTabID = nil
+                                    })
                                 .id(tab.id)
+                                .contextMenu {
+                                    Button("New Tab", action: model.newTab)
+                                    Divider()
+                                    Button("Rename Tab…") { model.renamingTabID = tab.id }
+                                    Button("Close Tab") { model.requestCloseTab(tab.id) }
+                                    Button("Close Other Tabs") { model.requestCloseOtherTabs(tab.id) }
+                                        .disabled(model.tabs.count == 1)
+                                }
                         }
+                        Button(action: model.newTab) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 12))
+                                .frame(width: 32, height: 34)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color(nsColor: Theme.inactiveIcon))
+                        .help("New tab (⌘T)")
+                        .id("new-tab")
+                        // The rest of the bar.
+                        Color.clear
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                            .onTapGesture(count: 2, perform: model.newTab)
+                            .contextMenu { Button("New Tab", action: model.newTab) }
                     }
+                    .frame(minWidth: geometry.size.width, minHeight: geometry.size.height, alignment: .leading)
                 }
                 .onChange(of: model.activeTabID) { _, id in
                     withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
                 }
             }
-            Button(action: model.newTab) {
-                Image(systemName: "plus")
-                    .font(.system(size: 12))
-                    .frame(width: 32, height: 34)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Color(nsColor: Theme.inactiveIcon))
-            .help("New tab (⌘T)")
         }
         .frame(height: 35)
         .background(Color(nsColor: Theme.sidebarBackground))
@@ -172,19 +211,44 @@ private struct TabBar: View {
 private struct TabItem: View {
     let tab: Tab
     let isActive: Bool
+    let isRenaming: Bool
     let select: () -> Void
     let close: () -> Void
+    let startRenaming: () -> Void
+    /// The new name, or nil when renaming was cancelled.
+    let finishRenaming: (String?) -> Void
     @State private var hovering = false
+    @State private var draft = ""
+    @FocusState private var fieldFocused: Bool
 
     var body: some View {
         HStack(spacing: 6) {
             Text(tab.language == .typescript ? "TS" : "JS")
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundStyle(Color(nsColor: tab.language == .typescript ? NSColor(hex: 0x3178C6) : NSColor(hex: 0xCBCB41)))
-            Text(tab.title)
-                .font(.system(size: 12))
-                .lineLimit(1)
-                .foregroundStyle(Color(nsColor: isActive ? Theme.activeTabText : Theme.inactiveTabText))
+            if isRenaming {
+                // Return saves, Esc cancels, clicking elsewhere saves. Empty goes back to the automatic title.
+                TextField("Tab name", text: $draft)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color(nsColor: Theme.activeTabText))
+                    .frame(width: max(80, CGFloat(draft.count) * 7 + 12))
+                    .focused($fieldFocused)
+                    .onSubmit { finishRenaming(draft) }
+                    .onExitCommand { finishRenaming(nil) }
+                    .onChange(of: fieldFocused) { _, focused in
+                        if !focused { finishRenaming(draft) }
+                    }
+                    .onAppear {
+                        draft = tab.customTitle ?? tab.title
+                        DispatchQueue.main.async { fieldFocused = true }
+                    }
+            } else {
+                Text(tab.title)
+                    .font(.system(size: 12))
+                    .lineLimit(1)
+                    .foregroundStyle(Color(nsColor: isActive ? Theme.activeTabText : Theme.inactiveTabText))
+            }
             Button(action: close) {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .semibold))
@@ -211,9 +275,11 @@ private struct TabItem: View {
             if isActive { Rectangle().fill(Color(nsColor: Theme.editorBackground)).frame(height: 1) }
         }
         .contentShape(Rectangle())
-        .onTapGesture(perform: select)
+        // Selecting doesn't wait to see whether a second click follows; the second one starts renaming.
+        .simultaneousGesture(TapGesture().onEnded(select))
+        .simultaneousGesture(TapGesture(count: 2).onEnded(startRenaming))
         .onHover { hovering = $0 }
-        .help(tab.title)
+        .help("\(tab.title) · double-click to rename")
     }
 }
 
