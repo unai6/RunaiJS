@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// The editor (left) and the results pane (right), side by side in a split view.
@@ -30,6 +31,9 @@ struct PlaygroundView: NSViewRepresentable {
         private var shownVersion = -1
         private var shownDiagnostics: [Diagnostic]?
         private var shownLanguage: Language?
+        private var shownTabID: UUID?
+        private var gutterWidth: NSLayoutConstraint!
+        private var settingsChange: AnyCancellable?
 
         private let hover = HoverPanel()
         private var hoverWork: DispatchWorkItem?
@@ -60,6 +64,7 @@ struct PlaygroundView: NSViewRepresentable {
             editor.isIncrementalSearchingEnabled = true
             editor.insertionPointColor = Theme.caret
             editor.string = model.code
+            shownTabID = model.activeTabID
             editor.onHover = { [weak self] index in self?.hoverMoved(to: index) }
             editor.onRequestCompletions = { [weak self] in self?.updateSuggestions(force: true) }
             editor.onDismissPopups = { [weak self] in self?.hideSuggestions(); self?.hideHover() }
@@ -73,6 +78,7 @@ struct PlaygroundView: NSViewRepresentable {
             suggestions.onAccept = { [weak self] item in self?.accept(item) }
 
             gutter = LineNumberGutter(textView: editor)
+            gutterWidth = gutter.widthAnchor.constraint(equalToConstant: LineNumberGutter.width)
             let editorPane = NSView()
             for view in [gutter!, editorScroll] as [NSView] {
                 view.translatesAutoresizingMaskIntoConstraints = false
@@ -82,7 +88,7 @@ struct PlaygroundView: NSViewRepresentable {
                 gutter.leadingAnchor.constraint(equalTo: editorPane.leadingAnchor),
                 gutter.topAnchor.constraint(equalTo: editorPane.topAnchor),
                 gutter.bottomAnchor.constraint(equalTo: editorPane.bottomAnchor),
-                gutter.widthAnchor.constraint(equalToConstant: LineNumberGutter.width),
+                gutterWidth,
                 editorScroll.leadingAnchor.constraint(equalTo: gutter.trailingAnchor),
                 editorScroll.trailingAnchor.constraint(equalTo: editorPane.trailingAnchor),
                 editorScroll.topAnchor.constraint(equalTo: editorPane.topAnchor),
@@ -109,7 +115,33 @@ struct PlaygroundView: NSViewRepresentable {
                     self?.hideHover()
                 }
             }
+            settingsChange = Settings.shared.changes.sink { [weak self] in self?.applySettings() }
             refreshOutput()
+        }
+
+        /// Restyles the AppKit views for the current theme and font.
+        private func applySettings() {
+            for (textView, scroll, background) in [(editor as NSTextView, editorScroll, Theme.editorBackground),
+                                                   (output, outputScroll, Theme.outputBackground)] {
+                textView.backgroundColor = background
+                scroll.backgroundColor = background
+                textView.selectedTextAttributes = [.backgroundColor: Theme.selection]
+                textView.typingAttributes = Theme.baseAttributes
+                textView.defaultParagraphStyle = Theme.paragraph
+            }
+            editor.insertionPointColor = Theme.caret
+            for scroll in [editorScroll, outputScroll] {
+                scroll.appearance = NSAppearance(named: Theme.isDark ? .darkAqua : .aqua)  // scroller color
+            }
+            hideSuggestions()
+            hideHover()
+            highlightEditor()
+            shownVersion = -1  // rebuild the results with the new colors and font
+            refreshOutput()
+            gutterWidth.constant = LineNumberGutter.width
+            gutter.needsDisplay = true
+            editor.needsDisplay = true
+            splitView.needsDisplay = true
         }
 
         private static func wrap(_ textView: NSTextView, background: NSColor) -> NSScrollView {
@@ -123,6 +155,7 @@ struct PlaygroundView: NSViewRepresentable {
             scrollView.drawsBackground = true
             scrollView.backgroundColor = background
             scrollView.borderType = .noBorder
+            scrollView.appearance = NSAppearance(named: Theme.isDark ? .darkAqua : .aqua)  // scroller color
             return scrollView
         }
 
@@ -313,6 +346,19 @@ struct PlaygroundView: NSViewRepresentable {
         // MARK: Output
 
         func refreshOutput() {
+            if model.activeTabID != shownTabID {
+                // Another tab: show its code, with fresh undo history and the caret at the top.
+                shownTabID = model.activeTabID
+                hideSuggestions()
+                hideHover()
+                editor.string = model.code
+                editor.undoManager?.removeAllActions()
+                editor.setSelectedRange(NSRange(location: 0, length: 0))
+                editor.scroll(.zero)
+                highlightEditor()
+                gutter.needsDisplay = true
+                editor.window?.makeFirstResponder(editor)
+            }
             if model.language != shownLanguage {
                 shownLanguage = model.language
                 highlightEditor()

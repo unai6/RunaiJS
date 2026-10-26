@@ -11,8 +11,6 @@ class PopupPanel: NSPanel {
         isOpaque = false
         let frame = NSView()
         frame.wantsLayer = true
-        frame.layer?.backgroundColor = Theme.widgetBackground.cgColor
-        frame.layer?.borderColor = Theme.widgetBorder.cgColor
         frame.layer?.borderWidth = 1
         frame.layer?.cornerRadius = 4
         frame.layer?.masksToBounds = true
@@ -32,6 +30,10 @@ class PopupPanel: NSPanel {
         if preferAbove, y + size.height > screen.maxY { y = belowY }
         if !preferAbove, y < screen.minY { y = aboveY }
         let x = min(max(anchor.minX, screen.minX), screen.maxX - size.width)
+        // Colors are read on every show, so they follow theme changes.
+        contentView?.layer?.backgroundColor = Theme.widgetBackground.cgColor
+        contentView?.layer?.borderColor = Theme.widgetBorder.cgColor
+        appearance = NSAppearance(named: Theme.isDark ? .darkAqua : .aqua)
         setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true)
         if let parent, self.parent !== parent {
             self.parent?.removeChildWindow(self)
@@ -128,7 +130,7 @@ final class CompletionPanel: PopupPanel, NSTableViewDataSource, NSTableViewDeleg
     private var typed = ""
     var onAccept: (Completion) -> Void = { _ in }
 
-    static let rowHeight: CGFloat = 24
+    static var rowHeight: CGFloat { Theme.lineHeight + 4 }
     static let width: CGFloat = 380
     static let maxRows = 10
 
@@ -161,6 +163,7 @@ final class CompletionPanel: PopupPanel, NSTableViewDataSource, NSTableViewDeleg
         let previous = selectedItem
         self.items = items
         self.typed = typed
+        table.rowHeight = Self.rowHeight
         table.reloadData()
         let row = previous.flatMap { old in items.firstIndex { $0.name == old.name } } ?? 0
         select(row)

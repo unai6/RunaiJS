@@ -19,14 +19,16 @@ Or run it straight from SwiftPM: `swift run`. Requires macOS 14+.
 - **Hover** over a name for its type and documentation, and over a squiggle for the error.
 - **Web APIs** on top of JavaScriptCore's ES2025: `fetch` (with `Request`, `Response`, `Headers`, `AbortController`, binary and `FormData` bodies), `URL`, `URLSearchParams`, `TextEncoder`/`TextDecoder`, `structuredClone`, `atob`/`btoa`, `crypto.getRandomValues`/`randomUUID`/`subtle.digest`, `performance`, `EventTarget`/`Event`/`CustomEvent`, `Blob`/`File`, `DOMException`. Their types come from TypeScript's web-worker library, so the checker knows about them.
 - The results pane lists output from the top, in the order it happens: values of top-level expressions, plus `console.log`/`warn`/`error` output from any depth (loops, callbacks, timers).
-- Sidebar with **Run** (⌘R), **Stop** (⌘.) and **Auto-run** (runs as you type, 300 ms debounce).
+- **Tabs**: ⌘T opens one, ⌘W closes one (asking first if it has code), ⌃Tab / ⌃⇧Tab switch. Each tab has its own code, language and results, and is titled by its first line, like VS Code's untitled tabs. All tabs are saved as you type and come back when you reopen the app.
+- Sidebar with **Run** (⌘R), **Stop** (⌘.), **Auto-run** (runs as you type, 300 ms debounce), **Clear** (⌘K, empties the current tab's results) and **Settings** (⌘,).
+- **Settings**: theme (VS Code's Dark Modern, Dark+, Light Modern, Monokai or One Dark Pro), code font (any installed monospaced font) and size (9 to 28 pt). Changes apply immediately and are saved.
 - **Stop** interrupts code that is still executing, even an infinite loop, and cancels pending timers, intervals and `fetch` requests. It's enabled only while something is running.
 - Synchronous code that runs longer than 2 s is stopped automatically.
 - Top-level `await`. Promises show their resolved value once they settle.
 - `setTimeout`, `setInterval`, `queueMicrotask`. `console` has `log`/`info`/`warn`/`error`, `table`, `group`, `count`, `time`/`timeLog`/`timeEnd`, `assert` and `trace`.
 - Readable output for arrays, objects, class instances, `Map`, `Set`, dates, errors and circular references.
 - Syntax and runtime errors appear in red.
-- VS Code's Dark Modern theme (Dark+ syntax colors, Menlo 13), line numbers, current-line highlight, auto-indent, Tab inserts two spaces. Your code is saved between launches.
+- Dark Modern and Menlo 13 by default, line numbers, current-line highlight, auto-indent, Tab inserts two spaces. The status bar's bottom-right corner shows how long the last run took and the number of type errors.
 
 ## Security
 
@@ -50,12 +52,13 @@ The app runs whatever is in the editor, so it's built to limit what that code ca
 | `Resources/web.js` | The web APIs listed above, built on `__native`. `Resources/webcompat.js` is [core-js](https://github.com/zloirock/core-js) 3.51 for `URL`, `URLSearchParams`, `structuredClone`, `atob`, `btoa` and `DOMException`. |
 | `TypeChecker.swift`, `Resources/checker.js` | One long-lived JavaScriptCore context running a TypeScript language service over the editor's code, on its own queue. It gives errors, completions and hover info. The standard library types (`Resources/tslibs.json`) are parsed once, so checks after the first take a few milliseconds. |
 | `Resources/typescript.js` | [TypeScript](https://github.com/microsoft/TypeScript) 6.0.3, bundled to define a global `ts`. TypeScript 7 is the native Go compiler and can't run inside JavaScriptCore; its type checking matches 6.0. Rebuild the vendored bundles with `scripts/bundle-deps.sh`. |
-| `PlaygroundModel.swift` | Debounces runs, tracks whether a run is still active, drops output from runs that have been replaced, and keeps old results on screen until new ones arrive, so nothing flickers. |
+| `PlaygroundModel.swift` | Holds the tabs (saved as JSON in user defaults). Debounces runs, tracks whether a run is still active, drops output from runs that have been replaced, and keeps old results on screen until new ones arrive, so nothing flickers. |
 | `PlaygroundView.swift` | Editor (squiggles, current line, hover, suggestion keys) and results pane (problems, then output from the top). |
 | `EditorPopups.swift` | The hover box and suggestion list: non-activating child windows, so typing stays in the editor. |
 | `NetworkGuard.swift` | The local-network check for `fetch`, and its cookie-less URLSession. |
-| `ContentView.swift` | Sidebar and status bar. |
-| `Theme.swift` | VS Code Dark Modern colors and the syntax highlighter. |
+| `ContentView.swift` | Sidebar, tab bar and status bar. |
+| `Settings.swift`, `SettingsView.swift` | The theme palettes, font settings and the settings popover. |
+| `Theme.swift` | The current theme's colors and font, and the syntax highlighter. |
 | `scripts/make-icon.swift` | Draws the "Ujs" icon into `Assets/AppIcon.icns`. Run `swift scripts/make-icon.swift` after changing it. |
 
 Debug flags (the sandboxed `.app` can't read or write files outside its container, so use them with `swift run RunaiJs …` or `.build/debug/RunaiJs`):

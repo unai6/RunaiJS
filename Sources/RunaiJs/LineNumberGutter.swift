@@ -3,7 +3,10 @@ import AppKit
 /// Line numbers for the editor. It sits beside the editor's scroll view rather than
 /// being an NSRulerView, because on current macOS a ruler is drawn over the text.
 final class LineNumberGutter: NSView {
-    static let width: CGFloat = 44
+    /// Room for four digits in the code font, plus padding.
+    static var width: CGFloat {
+        ceil(("0000" as NSString).size(withAttributes: [.font: Theme.font]).width) + 16
+    }
     private weak var textView: NSTextView?
 
     init(textView: NSTextView) {

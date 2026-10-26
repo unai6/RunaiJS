@@ -1,14 +1,43 @@
 import Foundation
 
+/// One editor tab. All tabs are saved on every change and restored at launch.
+struct Tab: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var code: String
+    var language: Language
+
+    /// Like VS Code's untitled tabs: the first line of code, or "Untitled".
+    var title: String {
+        let line = code.split(separator: "\n").lazy
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty } ?? ""
+        guard !line.isEmpty else { return "Untitled" }
+        return line.count > 24 ? line.prefix(24) + "…" : line
+    }
+}
+
 @MainActor
 final class PlaygroundModel: ObservableObject {
     @Published var autoRun: Bool {
         didSet { UserDefaults.standard.set(autoRun, forKey: "autoRun") }
     }
-    @Published var language: Language {
-        didSet {
-            guard language != oldValue else { return }
-            UserDefaults.standard.set(language.rawValue, forKey: "language")
+    @Published private(set) var tabs: [Tab] {
+        didSet { saveTabs() }
+    }
+    @Published private(set) var activeTabID: UUID {
+        didSet { UserDefaults.standard.set(activeTabID.uuidString, forKey: "activeTab") }
+    }
+
+    var activeTab: Tab { tabs.first { $0.id == activeTabID } ?? tabs[0] }
+    private var activeIndex: Int { tabs.firstIndex { $0.id == activeTabID } ?? 0 }
+
+    var code: String { activeTab.code }
+
+    var language: Language {
+        get { activeTab.language }
+        set {
+            guard newValue != language else { return }
+            tabs[activeIndex].language = newValue
             check()
             run()
         }
@@ -23,8 +52,8 @@ final class PlaygroundModel: ObservableObject {
     @Published private(set) var isRunning = false
     /// Type and syntax errors from TypeScript for the current code.
     @Published private(set) var diagnostics: [Diagnostic] = []
-
-    private(set) var code: String
+    /// Whether the settings popover is open (the gear button or ⌘,).
+    @Published var showsSettings = false
 
     private let evaluator = Evaluator()
     let checker = TypeChecker()
@@ -39,9 +68,16 @@ final class PlaygroundModel: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
-        code = defaults.string(forKey: "code") ?? Self.example
         autoRun = defaults.object(forKey: "autoRun") as? Bool ?? true
-        language = defaults.string(forKey: "language").flatMap(Language.init(rawValue:)) ?? .javascript
+        let saved = defaults.data(forKey: "tabs").flatMap { try? JSONDecoder().decode([Tab].self, from: $0) } ?? []
+        // Before tabs existed there was a single editor saved under "code" and "language".
+        let tabs = saved.isEmpty
+            ? [Tab(code: defaults.string(forKey: "code") ?? Self.example,
+                   language: defaults.string(forKey: "language").flatMap(Language.init(rawValue:)) ?? .javascript)]
+            : saved
+        self.tabs = tabs
+        let active = defaults.string(forKey: "activeTab").flatMap(UUID.init(uuidString:))
+        activeTabID = tabs.contains { $0.id == active } ? active! : tabs[0].id
         evaluator.onOutput = { [weak self] run, entry in
             MainActor.assumeIsolated { self?.receive(entry, from: run) }
         }
@@ -59,8 +95,7 @@ final class PlaygroundModel: ObservableObject {
 
     func codeChanged(_ newCode: String) {
         guard newCode != code else { return }
-        code = newCode
-        UserDefaults.standard.set(code, forKey: "code")
+        tabs[activeIndex].code = newCode
         checkDebounce?.cancel()
         let check = DispatchWorkItem { [weak self] in self?.check() }
         checkDebounce = check
@@ -87,6 +122,61 @@ final class PlaygroundModel: ObservableObject {
         // Keep showing the previous results until the new run has had a moment
         // to produce its own, so the output doesn't flash blank on every keystroke.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.commit(id) }
+    }
+
+    // MARK: Tabs
+
+    func selectTab(_ id: UUID) {
+        guard id != activeTabID, tabs.contains(where: { $0.id == id }) else { return }
+        activate(id)
+    }
+
+    private func activate(_ id: UUID) {
+        activeTabID = id
+        // Each tab shows its own results: run the newly selected one.
+        output = []
+        unplacedError = nil
+        diagnostics = []
+        outputVersion += 1
+        check()
+        run()
+    }
+
+    func newTab() {
+        let tab = Tab(code: "", language: language)
+        tabs.insert(tab, at: activeIndex + 1)
+        selectTab(tab.id)
+    }
+
+    func closeTab(_ id: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        if tabs.count == 1 {
+            // Always keep one tab: closing the last one leaves an empty editor.
+            let tab = Tab(code: "", language: language)
+            tabs = [tab]
+            activate(tab.id)
+            return
+        }
+        let wasActive = id == activeTabID
+        tabs.remove(at: index)
+        if wasActive { activate(tabs[min(index, tabs.count - 1)].id) }
+    }
+
+    func selectNeighborTab(_ offset: Int) {
+        let index = (activeIndex + offset + tabs.count) % tabs.count
+        selectTab(tabs[index].id)
+    }
+
+    private func saveTabs() {
+        if let data = try? JSONEncoder().encode(tabs) { UserDefaults.standard.set(data, forKey: "tabs") }
+    }
+
+    /// Empties the results pane for the current tab. Type errors stay, since they describe the code.
+    func clearOutput() {
+        output = []
+        unplacedError = nil
+        pending = []
+        outputVersion += 1
     }
 
     private func check() {

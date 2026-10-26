@@ -47,16 +47,43 @@ enum Main {
 struct RunaiJsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @AppStorage(NetworkGuard.allowLocalKey) private var allowLocalNetwork = false
+    @StateObject private var model = PlaygroundModel()
 
     var body: some Scene {
         WindowGroup("RunaiJs") {
-            ContentView()
+            ContentView(model: model)
                 .frame(minWidth: 700, minHeight: 400)
         }
         .defaultSize(width: 1100, height: 700)
         .commands {
-            CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { model.showsSettings = true }
+                    .keyboardShortcut(",")
+            }
+            // Tabs replace windows: ⌘T and ⌘W act on tabs.
+            CommandGroup(replacing: .newItem) {
+                Button("New Tab") { model.newTab() }
+                    .keyboardShortcut("t")
+                Button("Close Tab") { model.requestCloseTab(model.activeTabID) }
+                    .keyboardShortcut("w")
+            }
+            CommandGroup(replacing: .saveItem) {}
+            CommandGroup(after: .windowArrangement) {
+                Button("Show Next Tab") { model.selectNeighborTab(1) }
+                    .keyboardShortcut(.tab, modifiers: .control)
+                Button("Show Previous Tab") { model.selectNeighborTab(-1) }
+                    .keyboardShortcut(.tab, modifiers: [.control, .shift])
+            }
             CommandMenu("Run") {
+                Button("Run") { model.run() }
+                    .keyboardShortcut("r")
+                Button("Stop") { model.stop() }
+                    .keyboardShortcut(".")
+                    .disabled(!model.isRunning)
+                Toggle("Auto-run", isOn: $model.autoRun)
+                Button("Clear Results") { model.clearOutput() }
+                    .keyboardShortcut("k")
+                Divider()
                 // Off by default: see NetworkGuard.
                 Toggle("Allow Requests to Local Network", isOn: $allowLocalNetwork)
             }
@@ -99,10 +126,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let window = Self.mainWindow, let view = window.contentView?.superview,
                    let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                     view.cacheDisplay(in: view.bounds, to: rep)
-                    // Popups (suggestions, hover) are child windows: draw them on top.
+                    // Popups (suggestions, hover, settings) are separate windows: draw them on top.
                     NSGraphicsContext.saveGraphicsState()
                     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-                    for child in window.childWindows ?? [] where child.isVisible {
+                    for child in NSApp.windows where child !== window && child.isVisible && window.frame.intersects(child.frame) {
                         guard let content = child.contentView,
                               let childRep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { continue }
                         content.cacheDisplay(in: content.bounds, to: childRep)
@@ -117,8 +144,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// The playground window (the suggestion and hover popups are windows too).
-    private static var mainWindow: NSWindow? { NSApp.windows.first { !($0 is PopupPanel) } }
+    /// The playground window (popups and the settings popover are windows too, but untitled).
+    private static var mainWindow: NSWindow? { NSApp.windows.first { $0.styleMask.contains(.titled) } }
 
     private static func editor() -> EditorTextView? {
         func find(_ view: NSView) -> EditorTextView? {

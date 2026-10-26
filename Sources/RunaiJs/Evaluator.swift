@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import JavaScriptCore
 
-enum Language: String, CaseIterable {
+enum Language: String, CaseIterable, Codable {
     case javascript, typescript
 
     var title: String { self == .javascript ? "JavaScript" : "TypeScript" }

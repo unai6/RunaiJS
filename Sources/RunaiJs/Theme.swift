@@ -1,62 +1,71 @@
 import AppKit
 
-/// VS Code's default "Dark Modern" theme, with its "Dark+" syntax colors.
-/// Shared by the editor, the results pane and the window chrome.
+/// The current theme's colors and the code font, read from `Settings`.
+/// Everything is computed, so views pick up changes when they restyle.
 enum Theme {
-    /// VS Code's default editor font on macOS, one point above its default size.
-    static let fontSize: CGFloat = 13
-    static let font = NSFont(name: "Menlo", size: fontSize) ?? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-    static let boldFont = NSFont(name: "Menlo-Bold", size: fontSize) ?? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .bold)
-    /// VS Code's line height for a 13 pt font (1.5 × the size, rounded).
-    static let lineHeight: CGFloat = 20
+    private static var palette: Palette { Settings.shared.theme.palette }
+    private static func color(_ hex: KeyPath<Palette, UInt32>) -> NSColor { NSColor(hex: palette[keyPath: hex]) }
+
+    static var isDark: Bool { palette.isDark }
+
+    static var fontSize: CGFloat { Settings.shared.fontSize }
+    static var font: NSFont {
+        NSFont(name: Settings.shared.fontName, size: fontSize) ?? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+    }
+    static var boldFont: NSFont { NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
+    /// VS Code's line height: 1.5 × the font size, rounded.
+    static var lineHeight: CGFloat { (fontSize * 1.5).rounded() }
 
     // Chrome
-    static let editorBackground = NSColor(hex: 0x1F1F1F)
-    static let outputBackground = NSColor(hex: 0x181818)
-    static let sidebarBackground = NSColor(hex: 0x181818)
-    static let border = NSColor(hex: 0x2B2B2B)
-    static let gutterBackground = editorBackground
-    static let gutterText = NSColor(hex: 0x6E7681)
-    static let gutterActiveText = NSColor(hex: 0xCCCCCC)
-    static let currentLine = NSColor(hex: 0x282828)
-    static let chromeText = NSColor(hex: 0xCCCCCC)
-    static let inactiveIcon = NSColor(hex: 0x868686)
-    static let accent = NSColor(hex: 0x0078D4)
-    static let text = NSColor(hex: 0xD4D4D4)
-    static let caret = NSColor(hex: 0xAEAFAD)
-    static let selection = NSColor(hex: 0x264F78)
+    static var editorBackground: NSColor { color(\.editorBackground) }
+    static var outputBackground: NSColor { color(\.outputBackground) }
+    static var sidebarBackground: NSColor { color(\.sidebarBackground) }
+    static var border: NSColor { color(\.border) }
+    static var gutterBackground: NSColor { editorBackground }
+    static var gutterText: NSColor { color(\.gutterText) }
+    static var gutterActiveText: NSColor { color(\.gutterActiveText) }
+    static var currentLine: NSColor { color(\.currentLine) }
+    static var chromeText: NSColor { color(\.chromeText) }
+    static var inactiveIcon: NSColor { color(\.inactiveIcon) }
+    static var activeTabText: NSColor { color(\.activeTabText) }
+    static var inactiveTabText: NSColor { color(\.inactiveTabText) }
+    static var accent: NSColor { color(\.accent) }
+    static var text: NSColor { color(\.text) }
+    static var caret: NSColor { color(\.caret) }
+    static var selection: NSColor { color(\.selection) }
 
     // Popups (hover info and suggestions)
-    static let widgetBackground = NSColor(hex: 0x202020)
-    static let widgetBorder = NSColor(hex: 0x454545)
-    static let widgetSelection = NSColor(hex: 0x04395E)
-    static let widgetHighlight = NSColor(hex: 0x2AAAFF)
+    static var widgetBackground: NSColor { color(\.widgetBackground) }
+    static var widgetBorder: NSColor { color(\.widgetBorder) }
+    static var widgetSelection: NSColor { color(\.widgetSelection) }
+    static var widgetHighlight: NSColor { color(\.widgetHighlight) }
 
-    // Syntax (Dark+)
-    static let comment = NSColor(hex: 0x6A9955)
-    static let string = NSColor(hex: 0xCE9178)
-    static let controlKeyword = NSColor(hex: 0xC586C0)
-    static let keyword = NSColor(hex: 0x569CD6)
-    static let type = NSColor(hex: 0x4EC9B0)
-    static let number = NSColor(hex: 0xB5CEA8)
-    static let function = NSColor(hex: 0xDCDCAA)
-    static let variable = NSColor(hex: 0x9CDCFE)
+    // Syntax
+    static var comment: NSColor { color(\.comment) }
+    static var string: NSColor { color(\.string) }
+    static var controlKeyword: NSColor { color(\.controlKeyword) }
+    static var keyword: NSColor { color(\.keyword) }
+    static var type: NSColor { color(\.type) }
+    static var number: NSColor { color(\.number) }
+    static var function: NSColor { color(\.function) }
+    static var variable: NSColor { color(\.variable) }
 
     // Output
-    static let log = NSColor(hex: 0xCCCCCC)
-    static let warn = NSColor(hex: 0xCCA700)
-    static let error = NSColor(hex: 0xF14C4C)
-    static let run = NSColor(hex: 0x89D185)
+    static var log: NSColor { color(\.log) }
+    static var warn: NSColor { color(\.warn) }
+    static var error: NSColor { color(\.error) }
+    static var run: NSColor { color(\.run) }
 
-    static let paragraph: NSParagraphStyle = {
+    static var paragraph: NSParagraphStyle {
         let style = NSMutableParagraphStyle()
         style.minimumLineHeight = lineHeight
         style.maximumLineHeight = lineHeight
         return style
-    }()
+    }
 
     static var baseAttributes: [NSAttributedString.Key: Any] {
-        [
+        let font = font
+        return [
             .font: font,
             .foregroundColor: text,
             .paragraphStyle: paragraph,
@@ -77,7 +86,7 @@ extension NSColor {
     }
 }
 
-/// Regex-based highlighting that follows how VS Code's Dark+ colors JavaScript and TypeScript.
+/// Regex-based highlighting that follows how VS Code themes color JavaScript and TypeScript.
 enum Highlighter {
     private static let controlKeywords = "await|break|case|catch|continue|debugger|default|do|else|export|finally|for|from|if|import|return|switch|throw|try|while|with|yield"
     private static let keywords = "async|class|const|delete|extends|function|get|in|instanceof|let|new|of|set|static|super|this|typeof|var|void"
@@ -104,13 +113,12 @@ enum Highlighter {
     private static let javaScriptRegex = makeRegex(typescript: false)
     private static let typeScriptRegex = makeRegex(typescript: true)
 
-    private static let colors: [Int: NSColor] = [
-        1: Theme.comment, 2: Theme.string, 3: Theme.controlKeyword, 4: Theme.keyword, 5: Theme.type,
-        6: Theme.number, 7: Theme.function, 8: Theme.type, 9: Theme.variable,
-    ]
-
     static func highlight(_ storage: NSTextStorage, in range: NSRange, typescript: Bool = false) {
         let regex = typescript ? typeScriptRegex : javaScriptRegex
+        let colors: [Int: NSColor] = [
+            1: Theme.comment, 2: Theme.string, 3: Theme.controlKeyword, 4: Theme.keyword, 5: Theme.type,
+            6: Theme.number, 7: Theme.function, 8: Theme.type, 9: Theme.variable,
+        ]
         regex.enumerateMatches(in: storage.string, range: range) { match, _, _ in
             guard let match else { return }
             for group in 1...9 where match.range(at: group).location != NSNotFound {
