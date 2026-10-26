@@ -28,6 +28,18 @@ Or run it straight from SwiftPM: `swift run`. Requires macOS 14+.
 - Syntax and runtime errors appear in red.
 - VS Code's Dark Modern theme (Dark+ syntax colors, Menlo 13), line numbers, current-line highlight, auto-indent, Tab inserts two spaces. Your code is saved between launches.
 
+## Security
+
+The app runs whatever is in the editor, so it's built to limit what that code can do. That makes it hard to attack, not guaranteed secure: still don't run code you don't trust.
+
+- **App Sandbox** (`Packaging/RunaiJs.entitlements`): macOS only lets the app reach its own container and make outgoing network connections. Even a bug in JavaScriptCore can't reach your files. Nothing can connect to the app.
+- **Hardened Runtime**: other processes can't inject code into it. The only exception it asks for is JIT compilation (`allow-jit`), without which JavaScriptCore runs about half as fast.
+- **No file access from code**: there's no `fs` or `require`, and `fetch` accepts only `http` and `https` (URLSession would read `file://` URLs).
+- **No local network by default**: `fetch` refuses this Mac and private addresses (`localhost`, `127.0.0.0/8`, `10/8`, `172.16/12`, `192.168/16`, link-local, `.local`, IPv6 equivalents), after resolving the host name and on every redirect, so a snippet can't drive your router or dev servers. Turn it on with **Run ▸ Allow Requests to Local Network**. A DNS answer that changes between that check and the connection isn't caught. `fetch` keeps no cookies or cache.
+- **Limits**: a run is stopped after 2 s of synchronous work or when the app passes 2 GB of memory.
+- **Vendored libraries**: versions and npm integrity hashes are pinned in `scripts/deps`, install scripts are skipped, and `make-app.sh` refuses to build if a vendored file doesn't match `Resources/vendor.sha256`.
+- The app is ad-hoc signed, not notarized (that needs an Apple Developer account). The first sandboxed launch moves your saved code into the container (`Packaging/container-migration.plist`).
+
 ## How it works
 
 | File | Role |
@@ -41,11 +53,12 @@ Or run it straight from SwiftPM: `swift run`. Requires macOS 14+.
 | `PlaygroundModel.swift` | Debounces runs, tracks whether a run is still active, drops output from runs that have been replaced, and keeps old results on screen until new ones arrive, so nothing flickers. |
 | `PlaygroundView.swift` | Editor (squiggles, current line, hover, suggestion keys) and results pane (problems, then output from the top). |
 | `EditorPopups.swift` | The hover box and suggestion list: non-activating child windows, so typing stays in the editor. |
+| `NetworkGuard.swift` | The local-network check for `fetch`, and its cookie-less URLSession. |
 | `ContentView.swift` | Sidebar and status bar. |
 | `Theme.swift` | VS Code Dark Modern colors and the syntax highlighter. |
 | `scripts/make-icon.swift` | Draws the "Ujs" icon into `Assets/AppIcon.icns`. Run `swift scripts/make-icon.swift` after changing it. |
 
-Debug flags:
+Debug flags (the sandboxed `.app` can't read or write files outside its container, so use them with `swift run RunaiJs …` or `.build/debug/RunaiJs`):
 - `RunaiJs --eval file.js` (or `file.ts`, run and type-checked as TypeScript) prints type errors and each line's output to the terminal. Add `--stop-after 0.5` to press Stop after half a second.
 - `--snapshot out.png` saves the window, popups included, as an image and quits.
 - `--type "text"` types text on a new line at the end of the editor; `--hover 42` shows hover info for the character at offset 42. Combine them with `--snapshot`.

@@ -4,15 +4,20 @@
 #   tslibs.json    the lib.*.d.ts files the type checker loads (ES2025 + web worker APIs)
 #   webcompat.js   core-js polyfills for URL, URLSearchParams, structuredClone, atob, btoa, DOMException
 # TypeScript stays on 6.x: 7.x is the native (Go) compiler and can't run inside JavaScriptCore.
+#
+# Versions are pinned in scripts/deps; `npm ci` checks every package against the integrity
+# hashes in its package-lock.json and install scripts are skipped. Afterwards the SHA-256 of
+# each vendored file goes to Resources/vendor.sha256, which make-app.sh verifies before building.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="$PWD/Sources/RunaiJs/Resources"
+DEPS="$PWD/scripts/deps"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 cd "$WORK"
 
-npm init -y >/dev/null
-npm install --silent typescript@6.0.3 core-js@3.51.0 esbuild
+cp "$DEPS/package.json" "$DEPS/package-lock.json" .
+npm ci --ignore-scripts --silent
 
 echo 'globalThis.ts = require("typescript");' > ts-entry.js
 npx esbuild ts-entry.js --bundle --minify --platform=neutral --format=iife --main-fields=main --log-level=warning \
@@ -42,4 +47,6 @@ const visit = (name) => {
 fs.writeFileSync(process.argv[1], JSON.stringify(out));
 ' "$OUT/tslibs.json"
 
-echo "Updated typescript.js, tslibs.json and webcompat.js in $OUT"
+cd "$OUT"
+shasum -a 256 acorn.js sucrase.js typescript.js tslibs.json webcompat.js > vendor.sha256
+echo "Updated typescript.js, tslibs.json, webcompat.js and vendor.sha256 in $OUT"

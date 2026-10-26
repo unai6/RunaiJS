@@ -46,6 +46,7 @@ enum Main {
 
 struct RunaiJsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @AppStorage(NetworkGuard.allowLocalKey) private var allowLocalNetwork = false
 
     var body: some Scene {
         WindowGroup("RunaiJs") {
@@ -55,6 +56,10 @@ struct RunaiJsApp: App {
         .defaultSize(width: 1100, height: 700)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandMenu("Run") {
+                // Off by default: see NetworkGuard.
+                Toggle("Allow Requests to Local Network", isOn: $allowLocalNetwork)
+            }
         }
     }
 }

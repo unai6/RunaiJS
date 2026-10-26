@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- App Sandbox: no access to your files, camera, contacts, etc. Only the app's own container. -->
+  <key>com.apple.security.app-sandbox</key><true/>
+  <!-- fetch: outgoing connections only. Nothing can connect to the app. -->
+  <key>com.apple.security.network.client</key><true/>
+  <!-- Hardened Runtime blocks JIT compilation without this; JavaScriptCore runs ~2x slower without it. -->
+  <key>com.apple.security.cs.allow-jit</key><true/>
+</dict>
+</plist>

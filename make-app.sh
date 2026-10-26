@@ -3,6 +3,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Refuse to build if a vendored script differs from the checksum recorded by scripts/bundle-deps.sh.
+(cd Sources/RunaiJs/Resources && shasum -a 256 --quiet -c vendor.sha256) || {
+  echo "Vendored scripts don't match Sources/RunaiJs/Resources/vendor.sha256. Run scripts/bundle-deps.sh." >&2
+  exit 1
+}
+
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/RunaiJs"
 APP="RunaiJs.app"
@@ -12,6 +18,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/RunaiJs"
 cp Sources/RunaiJs/Resources/*.js Sources/RunaiJs/Resources/*.json "$APP/Contents/Resources/"
 cp Assets/AppIcon.icns "$APP/Contents/Resources/"
+cp Packaging/container-migration.plist "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -33,5 +40,6 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-codesign --force --sign - "$APP" >/dev/null
+# Sandboxed, with the Hardened Runtime (see Packaging/RunaiJs.entitlements).
+codesign --force --options runtime --entitlements Packaging/RunaiJs.entitlements --sign - "$APP" >/dev/null
 echo "Built $(pwd)/$APP"

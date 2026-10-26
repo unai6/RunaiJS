@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- On the first sandboxed launch, macOS moves the saved code and settings into the app's container. -->
+  <key>Move</key>
+  <array>
+    <string>${Library}/Preferences/dev.local.runaijs.plist</string>
+  </array>
+</dict>
+</plist>
